@@ -20,7 +20,7 @@
   that hovering the flat logo does.
 
   Query: ?charset=classic|dense|blocks|binary|mili  ?tint=phosphor|amber|ice|paper|ink  ?hud=0
-  Keys:  h toggles the controls.
+  Keys:  h toggles the controls; s saves the frame on screen as an SVG.
   Needs a network connection once, to load three.js r186 from jsDelivr.
 -->
 <script type="importmap">
@@ -355,7 +355,10 @@
   hud.className = 'hud';
   hud.innerHTML = `
     <div class="brand"><b>mili</b><span>THREE.AsciiEffect · live WebGL → characters</span></div>
-    <div class="controls"><div class="row" data-k="charset"></div><div class="row" data-k="tint"></div></div>`;
+    <div class="controls">
+      <div class="row" data-k="charset"></div><div class="row" data-k="tint"></div>
+      <div class="row"><button type="button" data-act="svg">export svg</button></div>
+    </div>`;
   const readout = document.createElement('div');
   readout.className = 'readout';
   stage.append(hud, readout);
@@ -379,8 +382,60 @@
   control('charset', CHARSETS, () => charset, (v) => { charset = v; buildEffect(); draw(); report(); });
   control('tint', TINTS, () => tint, (v) => { tint = v; applyTint(); });
 
+  // ── Export ───────────────────────────────────────────────────────────────
+
+  // The frame on screen, as an SVG: one <text> per row of characters, pinned
+  // to the effect's grid with textLength so any monospace face lands on the
+  // same cells. Ink and ground follow the tint; the glow and scanlines don't.
+  function frameSVG() {
+    const cell = 1 / resolution;
+    const line = 2 / resolution;
+    const w = stage.clientWidth;
+    const h = stage.clientHeight;
+    const { ink, ground } = TINTS[tint];
+    const num = (n) => +n.toFixed(2);
+    const escape = (s) => s.replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]);
+
+    const rows = [...effect.domElement.querySelector('td').childNodes]
+      .filter((n) => n.nodeType === Node.TEXT_NODE)
+      .map((n) => n.data);
+    const text = rows.flatMap((row, i) => {
+      const start = row.search(/\S/);         // \S also skips the effect's &nbsp;
+      if (start < 0) return [];
+      const run = row.trimEnd().slice(start);
+      return `<text x="${num(start * cell)}" y="${num((i + 0.77) * line)}" textLength="${num(run.length * cell)}">${escape(run)}</text>`;
+    });
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">
+<rect width="${w}" height="${h}" fill="${ground === 'paper' ? '#fff' : '#000'}"/>
+<g fill="${ink}" font-family="'Courier New', Courier, monospace" font-size="${num(line)}" letter-spacing="${num(cell - 0.6 * line)}">
+${text.join('\n')}
+</g>
+</svg>
+`;
+  }
+
+  function exportSVG() {
+    const url = URL.createObjectURL(new Blob([frameSVG()], { type: 'image/svg+xml' }));
+    const stamp = new Date().toISOString().slice(0, 19).replace(/\D/g, '');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mili-ascii-${charset}-${tint}-${stamp}.svg`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  const exportButton = hud.querySelector('[data-act="svg"]');
+  exportButton.addEventListener('click', () => {
+    exportSVG();
+    exportButton.textContent = 'saved';
+    setTimeout(() => { exportButton.textContent = 'export svg'; }, 1200);
+  });
+
   addEventListener('keydown', (e) => {
-    if (e.key === 'h' && !e.metaKey && !e.ctrlKey && !e.altKey) stage.classList.toggle('bare');
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'h') stage.classList.toggle('bare');
+    if (e.key === 's') exportSVG();
   });
 
   // ── Living vocabulary (timings and moods from src/living-logo.js) ─────────
